@@ -3,13 +3,21 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Studio Alex 2026-11-06: send the bare domain to the www production host instead of serving a noindex preview copy.
-    if (SETTINGS.mode === 'production' && url.host === SETTINGS.productionHost.replace(/^www\./, '')) {
-      return Response.redirect(`https://${SETTINGS.productionHost}${url.pathname}${url.search}`, 301);
+    // Studio Alex 2026-12-17: one hop to the final HTTPS www address (plain HTTP and the bare domain),
+    // going straight to /services/ for the homepage instead of chaining two redirects.
+    const isProdHost = url.host === SETTINGS.productionHost || url.host === SETTINGS.productionHost.replace(/^www\./, '');
+    if (SETTINGS.mode === 'production' && isProdHost && (url.protocol === 'http:' || url.host !== SETTINGS.productionHost)) {
+      const path = SETTINGS.redirects[url.pathname] ?? url.pathname;
+      return Response.redirect(`https://${SETTINGS.productionHost}${path}${url.search}`, 301);
     }
     const preview =SETTINGS.mode !== 'production' || url.host !== SETTINGS.productionHost;
     const protect = response => {
       const headers = new Headers(response.headers);
       headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('X-Frame-Options', 'SAMEORIGIN');
+      headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      headers.set('Permissions-Policy', 'camera=(), microphone=(), payment=(), usb=(), interest-cohort=()');
+      if (!preview) headers.set('Strict-Transport-Security', 'max-age=31536000');
       if (preview) headers.set('X-Robots-Tag', 'noindex, nofollow');
       return new Response(request.method === 'HEAD' ? null : response.body, {
         status: response.status, statusText: response.statusText, headers
